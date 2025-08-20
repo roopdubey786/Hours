@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Bi-Weekly Tracker (Compact Tabs)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body {
+    font-family: 'Inter', sans-serif;
+    background: #f4f7fa;
+    margin: 0;
+    padding: 0;
+}
+.container {
+    max-width: 600px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 15px;
+    padding: 10px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+}
+h1 {
+    text-align: center;
+    color: #333;
+    margin: 10px 0;
+}
+.tabs {
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 2px solid #ddd;
+    margin-bottom: 10px;
+}
+.tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    cursor: pointer;
+    font-weight: 600;
+    border-radius: 8px 8px 0 0;
+    transition: background 0.3s;
+}
+.tab.active {
+    background: #4caf50;
+    color: white;
+}
+section {
+    display: none;
+    padding: 10px;
+    background: #fafafa;
+    border-radius: 12px;
+}
+section.active {
+    display: block;
+}
+label { display:block; margin:5px 0; font-weight:600; }
+input, select, button { padding:8px; margin-bottom:8px; border-radius:8px; border:1px solid #ccc; font-size:14px; width:100%; box-sizing:border-box; }
+button { background:#4caf50; color:white; border:none; cursor:pointer; transition:0.3s; }
+button:hover { background:#45a049; }
+.info-box { background:#e3f2fd; color:#0d47a1; padding:10px; border-radius:10px; font-size:14px; margin-top:5px;}
+.progress-container { background:#ddd; border-radius:15px; overflow:hidden; height:25px; margin:5px 0; }
+.progress-bar { height:25px; width:0%; color:white; text-align:center; line-height:25px; font-weight:bold; border-radius:15px; transition: width 0.5s ease; font-size:14px;}
+table { width:100%; border-collapse:collapse; margin-top:5px; font-size:14px;}
+th, td { padding:6px; text-align:center; border-bottom:1px solid #ddd; }
+th { background:#f0f0f0; }
+button.delete-btn { background:#e53935; }
+button.delete-btn:hover { background:#d32f2f; }
+canvas { width:100% !important; height:200px !important; }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Bi-Weekly Tracker</h1>
+
+<div class="tabs">
+    <div class="tab active" onclick="switchTab('goal')">Goal</div>
+    <div class="tab" onclick="switchTab('log')">Log</div>
+    <div class="tab" onclick="switchTab('progress')">Progress</div>
+    <div class="tab" onclick="switchTab('summary')">Summary</div>
+    <div class="tab" onclick="switchTab('chart')">Chart</div>
+</div>
+
+<section id="goal" class="active">
+<h2>Goal Setup</h2>
+<label>Total Goal Hours:</label>
+<input type="number" id="totalGoal" value="6000">
+<label>Target End Date:</label>
+<input type="date" id="targetDate" value="2026-03-31">
+<button onclick="saveGoal()">Save Goal</button>
+<div class="info-box">
+Total Logged: <span id="totalLogged">0</span><br>
+Hours Remaining: <span id="hoursRemaining">0</span><br>
+% Completed: <span id="percentCompleted">0%</span>
+</div>
+</section>
+
+<section id="log">
+<h2>Log Bi-Weekly</h2>
+<label>Bi-Week Period:</label>
+<select id="biWeekSelect"></select>
+<label>Hours:</label>
+<input type="number" id="biWeekHours" step="0.1">
+<button onclick="addEntry()">Add / Update</button>
+<div class="info-box">
+Remaining Bi-Weeks: <span id="remainingBiWeeks">0</span><br>
+Hours per Remaining Bi-Week: <span id="hoursPerBiWeek">0</span>
+</div>
+</section>
+
+<section id="progress">
+<h2>Progress</h2>
+<div class="progress-container"><div id="progressBar" class="progress-bar">0%</div></div>
+<div class="info-box">
+Average Hours/Day: <span id="avgPerDay">0</span><br>
+Time Remaining: <span id="timeRemaining">0 days</span>
+</div>
+</section>
+
+<section id="summary">
+<h2>Summary</h2>
+<table id="biweeklyTable">
+<tr><th>Bi-Week</th><th>Hours</th><th>Actions</th></tr>
+</table>
+</section>
+
+<section id="chart">
+<canvas id="progressChart"></canvas>
+</section>
+</div>
+
+<script>
+let entries = JSON.parse(localStorage.getItem("entries") || "[]");
+let totalGoal = parseFloat(localStorage.getItem("totalGoal") || 6000);
+let targetDate = localStorage.getItem("targetDate") || "2026-03-31";
+let preferredStart = new Date("2025-08-11");
+let weeksBefore = 3;
+
+document.getElementById("totalGoal").value = totalGoal;
+document.getElementById("targetDate").value = targetDate;
+
+function switchTab(tabId){
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll("section").forEach(s => s.classList.remove("active"));
+    document.querySelector(`.tab[onclick="switchTab('${tabId}')"]`).classList.add("active");
+    document.getElementById(tabId).classList.add("active");
+}
+
+function saveGoal(){
+    totalGoal = parseFloat(document.getElementById("totalGoal").value);
+    targetDate = document.getElementById("targetDate").value;
+    localStorage.setItem("totalGoal", totalGoal);
+    localStorage.setItem("targetDate", targetDate);
+    generateBiWeeks();
+    updateProgress();
+}
+
+function generateBiWeeks(){
+    const select = document.getElementById("biWeekSelect");
+    select.innerHTML = "";
+    const target = new Date(targetDate);
+    let first = new Date(preferredStart);
+    first.setDate(first.getDate() - weeksBefore*14);
+    let current = new Date(first);
+    while(current <= target){
+        let end = new Date(current); end.setDate(current.getDate()+13);
+        const optionText = `${current.toISOString().split('T')[0]} → ${end.toISOString().split('T')[0]}`;
+        select.add(new Option(optionText, current.toISOString().split('T')[0]));
+        current.setDate(current.getDate()+14);
+    }
+}
+
+function addEntry(){
+    const start = document.getElementById("biWeekSelect").value;
+    const hours = parseFloat(document.getElementById("biWeekHours").value);
+    if(!start || isNaN(hours)) return alert("Select a bi-week and enter hours");
+    const index = entries.findIndex(e => e.start === start);
+    if(index>=0) entries[index].hours=hours; else entries.push({start,hours});
+    localStorage.setItem("entries", JSON.stringify(entries));
+    updateProgress();
+}
+
+function deleteEntry(index){
+    if(confirm("Delete this entry?")){ entries.splice(index,1); localStorage.setItem("entries", JSON.stringify(entries)); updateProgress();}
+}
+
+let chart;
+function updateProgress(){
+    const totalLogged = entries.reduce((sum,e)=>sum+e.hours,0);
+    const hoursRemaining = Math.max(totalGoal-totalLogged,0);
+    const percentCompleted = Math.min(Math.round((totalLogged/totalGoal)*100),100);
+    const today = new Date();
+    const target = new Date(targetDate);
+    const diffTime = Math.max(target - today,0);
+    const diffDays = Math.ceil(diffTime/(1000*60*60*24));
+    const avgPerDay = diffDays>0 ? hoursRemaining/diffDays : hoursRemaining;
+
+    document.getElementById("totalLogged").textContent = totalLogged.toFixed(1);
+    document.getElementById("hoursRemaining").textContent = hoursRemaining.toFixed(1);
+    document.getElementById("percentCompleted").textContent = percentCompleted + "%";
+    document.getElementById("avgPerDay").textContent = avgPerDay.toFixed(2);
+
+    const years = Math.floor(diffDays/365); const months = Math.floor((diffDays%365)/30); const days = diffDays - years*365 - months*30;
+    document.getElementById("timeRemaining").textContent = `${years}y ${months}m ${days}d`;
+
+    const select = document.getElementById("biWeekSelect");
+    let remaining=0;
+    for(let i=0;i<select.options.length;i++){ const optDate=new Date(select.options[i].value); if(optDate>=today && !entries.find(e=>e.start===select.options[i].value)) remaining++; }
+    document.getElementById("remainingBiWeeks").textContent = remaining;
+    document.getElementById("hoursPerBiWeek").textContent = remaining>0 ? (hoursRemaining/remaining).toFixed(2) : 0;
+
+    const progressBar = document.getElementById("progressBar");
+    progressBar.style.width = percentCompleted+"%";
+    progressBar.style.backgroundColor = percentCompleted<30?"#e53935":percentCompleted<70?"#ffc107":"#4caf50";
+    progressBar.textContent = percentCompleted+"%";
+
+    const table = document.getElementById("biweeklyTable");
+    table.innerHTML="<tr><th>Bi-Week</th><th>Hours</th><th>Actions</th></tr>";
+    entries.sort((a,b)=>new Date(a.start)-new Date(b.start));
+    entries.forEach((e,i)=>{
+        const start=new Date(e.start); const end=new Date(start); end.setDate(start.getDate()+13);
+        table.innerHTML += `<tr><td>${start.toISOString().split('T')[0]} → ${end.toISOString().split('T')[0]}</td><td>${e.hours.toFixed(1)}</td><td><button class="delete-btn" onclick="deleteEntry(${i})">Delete</button></td></tr>`;
+    });
+
+    if(chart) chart.destroy();
+    const ctx=document.getElementById('progressChart').getContext('2d');
+    chart=new Chart(ctx,{type:'doughnut',data:{labels:['Completed','Remaining'],datasets:[{data:[totalLogged,hoursRemaining],backgroundColor:['#4caf50','#dee2e6']}]},options:{responsive:true,plugins:{legend:{position:'bottom'}}}});
+}
+
+generateBiWeeks();
+updateProgress();
+</script>
+</body>
+</html>
